@@ -63,6 +63,7 @@ const page = () => {
           formData: formData,
         }),
       });
+
       const result = await response.json();
       console.log(result);
       form.resetFields();
