@@ -42,14 +42,10 @@ export default function SalesLayout({ children }) {
       if (!user?.email || !user.emailVerified) return;
       setErrorRole(null);
       try {
-        const queryParams = new URLSearchParams({
-          reportName: "All_Users",
-          criteria: `(Email == "${user.email}")`,
-        });
-        const response = await authFetch(`/api/zoho?${queryParams}`, {
-          method: "GET",
-        });
+        const response = await authFetch("/api/zoho?query=me");
+        if (response.status === 403) return; // Not listed: no permission
         const result = await response.json();
+        if (!response.ok) throw new Error(result.message);
         if (result.records.code != 3000) return;
         dispatch(setUser(result.records.data[0]));
         const userRole =

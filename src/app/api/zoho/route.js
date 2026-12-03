@@ -1,63 +1,70 @@
+import { addRecord, refreshAccessToken } from "@/controllers/zohoConfig";
 import {
-  addRecord,
-  getRecords,
-  refreshAccessToken,
-} from "@/controllers/zohoConfig";
+  buildRecord,
+  findStaff,
+  isForm,
+  isQuery,
+  runQuery,
+} from "@/controllers/zohoAccess";
 import { verifyRequest } from "@/controllers/firebaseAdmin";
 import { NextResponse } from "next/server";
 
-const unauthorized = () =>
-  NextResponse.json({ message: "Unauthorized" }, { status: 401 });
+const reply = (status, message) => NextResponse.json({ message }, { status });
+
+// Only signed-in people listed in All_Users with a role get further.
+async function authorize(req) {
+  const token = await verifyRequest(req);
+  if (!token) return { denied: reply(401, "Unauthorized") };
+  const staff = await findStaff(token.email);
+  if (!staff) return { denied: reply(403, "You do not have access") };
+  return { staff };
+}
 
 export async function GET(req) {
   try {
-    if (!(await verifyRequest(req))) return unauthorized();
-    const access_token = await refreshAccessToken();
-    const { searchParams } = new URL(req.url);
-    const reportName = searchParams.get("reportName");
-    const criteria = searchParams.get("criteria");
-    if (!reportName) {
-      return NextResponse.json(
-        { message: "Report Name is required" },
-        { status: 400 }
-      );
-    }
+    const { staff, denied } = await authorize(req);
+    if (denied) return denied;
 
-    const records = await getRecords(reportName, access_token, criteria, {
-      allPages: searchParams.get("allPages") === "true",
-    });
-    return NextResponse.json({ records }, { status: 200 });
+    const { searchParams } = new URL(req.url);
+    const query = searchParams.get("query");
+    if (query === "me") {
+      return NextResponse.json({ records: { code: 3000, data: [staff] } });
+    }
+    if (!isQuery(query)) return reply(400, "Unknown query");
+
+    const records = await runQuery(
+      query,
+      Object.fromEntries(searchParams),
+      staff
+    );
+    return NextResponse.json({ records });
   } catch (error) {
     console.error("GET Error:", error.message);
-    return NextResponse.json(
-      { message: "Error fetching records", error: error.message },
-      { status: 500 }
-    );
+    return reply(500, "Error fetching records");
   }
 }
 
 export async function POST(req) {
   try {
-    if (!(await verifyRequest(req))) return unauthorized();
-    const access_token = await refreshAccessToken();
-    const body = await req.json();
-    const { formData, formName } = body;
-    if (!formName || !formData) {
-      return NextResponse.json(
-        { message: "Missing 'Form Name' or 'Form Data' in request body" },
-        { status: 400 }
-      );
-    }
+    const { staff, denied } = await authorize(req);
+    if (denied) return denied;
 
-    const response = await addRecord(formName, access_token, formData);
+    const { formData, formName } = await req.json();
+    if (!formName || !formData) {
+      return reply(400, "Missing 'Form Name' or 'Form Data' in request body");
+    }
+    if (!isForm(formName)) return reply(403, "This form is not allowed");
+
+    const response = await addRecord(
+      formName,
+      await refreshAccessToken(),
+      buildRecord(formName, formData, staff)
+    );
     // Zoho can answer HTTP 200 and still reject the record, so check its code.
     const record = response.result?.[0] ?? response;
     if (response.code !== 3000 || record.code !== 3000) {
       console.error("Zoho rejected the record:", JSON.stringify(response));
-      return NextResponse.json(
-        { message: "Zoho rejected the record", details: response },
-        { status: 422 }
-      );
+      return reply(422, "Zoho rejected the record");
     }
     return NextResponse.json(
       { message: "Record Successfully Added", data: record.data },
@@ -65,9 +72,6 @@ export async function POST(req) {
     );
   } catch (error) {
     console.error("POST Error:", error.message);
-    return NextResponse.json(
-      { message: "Error adding records", error: error.message },
-      { status: 500 }
-    );
+    return reply(500, "Error adding records");
   }
 }

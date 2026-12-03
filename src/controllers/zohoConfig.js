@@ -64,6 +64,8 @@ export async function getRecords(
     }
     return records;
   } catch (error) {
+    // 9280: nothing matched the criteria
+    if (error.response?.data?.code === 9280) return { code: 3000, data: [] };
     logFailure("Error fetching records:", error);
     throw error;
   }

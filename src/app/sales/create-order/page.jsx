@@ -90,10 +90,9 @@ const Page = () => {
 
       if (data.Due_Products) {
         try {
-          const recordResp = await fetchRecords(
-            "Sales_Order_Report",
-            `(ID == ${result.data.ID})`,
-          );
+          const recordResp = await fetchRecords("orderNumber", {
+            id: result.data.ID,
+          });
           const orderNo = (recordResp?.data || [])[0]?.Order_Number || result.data.ID;
           setPrintableData({ ...data, Bill_No: orderNo });
         } catch (fetchErr) {
@@ -126,7 +125,7 @@ const Page = () => {
 
   const fetchAllCustomers = async () => {
     try {
-      const customerResp = await fetchRecords("All_Customers", "(ID != 0)");
+      const customerResp = await fetchRecords("customers");
       const newCustomerData = (customerResp?.data || []).map((record) => ({
         label: `${record.Phone_Number} - ${record.Customer_Name}`,
         value: record.Phone_Number,
@@ -156,9 +155,7 @@ const Page = () => {
     const startFetch = async () => {
       try {
         await fetchAllCustomers();
-        const productResp = await fetchRecords("All_Products", "(ID != 0)", {
-          allPages: true,
-        });
+        const productResp = await fetchRecords("products");
         const productsData = (productResp?.data || []).map((record) => ({
           label: record.Product_Name,
           value: record.Product_Name,
@@ -188,10 +185,7 @@ const Page = () => {
       form.setFieldsValue(fieldsValue);
       setFormInitialValues(fieldsValue);
       try {
-        const salesExecutiveResp = await fetchRecords(
-          "Sales_Executive_Report",
-          `(Branch == ${userObj.Branch.ID})`,
-        );
+        const salesExecutiveResp = await fetchRecords("salesExecutives");
         setSalesExecutives(
           (salesExecutiveResp?.data || []).map((record) => ({
             label: record.Name,
@@ -208,11 +202,11 @@ const Page = () => {
   }, [userObj]);
 
   // Throws on failure; each caller logs the error.
-  const fetchRecords = async (reportName, criteria, options = {}) => {
-    const query = new URLSearchParams({ reportName, criteria, ...options });
+  const fetchRecords = async (name, params = {}) => {
+    const query = new URLSearchParams({ query: name, ...params });
     const response = await authFetch("/api/zoho?" + query, { method: "GET" });
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error || result.message);
+    if (!response.ok) throw new Error(result.message);
     return result.records;
   };
 
@@ -298,10 +292,9 @@ const Page = () => {
 
     const fetchSearchedCustomers = async () => {
       try {
-        const criteria = `(Phone_Number.contains("${debouncedCustomerSearch}"))`;
         const query = new URLSearchParams({
-          reportName: "All_Customers",
-          criteria,
+          query: "customers",
+          phone: debouncedCustomerSearch,
         });
         const response = await authFetch("/api/zoho?" + query, { method: "GET" });
         const result = await response.json();
