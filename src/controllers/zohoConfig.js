@@ -5,6 +5,10 @@ var baseURL =
 let cachedAccessToken = null;
 let tokenExpiryTime = 0;
 
+// Never log the whole error: an axios error includes the request's credentials.
+const logFailure = (label, error) =>
+  console.error(label, error.response?.status, error.response?.data ?? error.message);
+
 export async function refreshAccessToken() {
   try {
     if (cachedAccessToken && Date.now() < tokenExpiryTime) {
@@ -27,13 +31,18 @@ export async function refreshAccessToken() {
     tokenExpiryTime = Date.now() + expires_in * 1000;
     return access_token;
   } catch (error) {
-    console.error("Error fetching access token:", error);
+    logFailure("Error fetching access token:", error);
     throw error;
   }
 }
 
-export async function getRecords(reportLinkName, authToken, criteria) {
-  const url = `https://www.zohoapis.in/creator/v2.1/data/shifaumar421/order-management/report/${reportLinkName}?criteria=${encodeURIComponent(criteria)}&max_records=1000`;
+export async function getRecords(
+  reportLinkName,
+  authToken,
+  criteria,
+  { allPages = false } = {}
+) {
+  const url = `https://www.zohoapis.in/creator/v2.1/data/shifaumar421/order-management/report/${reportLinkName}?max_records=1000&criteria=${encodeURIComponent(criteria)}`;
   const headers = {
     Authorization: `Zoho-oauthtoken ${authToken}`,
     Accept: "application/json",
@@ -42,7 +51,7 @@ export async function getRecords(reportLinkName, authToken, criteria) {
     const first = await axios.get(url, { headers });
     const records = first.data;
     // While more records remain, Zoho returns a cursor for the next batch.
-    let cursor = first.headers.record_cursor;
+    let cursor = allPages && first.headers.record_cursor;
     while (cursor) {
       const next = await axios.get(url, {
         headers: { ...headers, record_cursor: cursor },
@@ -55,7 +64,7 @@ export async function getRecords(reportLinkName, authToken, criteria) {
     }
     return records;
   } catch (error) {
-    console.error("Error fetching records:", error);
+    logFailure("Error fetching records:", error);
     throw error;
   }
 }
@@ -64,8 +73,7 @@ export async function addRecord(formLinkName, authToken, data) {
   try {
     const formData = JSON.stringify({
       data: data,
-    })
-    console.log(formData);
+    });
     const response = await axios.post(
       `https://www.zohoapis.in/creator/v2.1/data/shifaumar421/order-management/form/${formLinkName}`,
       formData,
@@ -78,7 +86,7 @@ export async function addRecord(formLinkName, authToken, data) {
     );
     return response.data;
   } catch (error) {
-    console.error("Error adding record:", error);
+    logFailure("Error adding record:", error);
     throw error;
   }
 }
@@ -100,7 +108,7 @@ export async function deleteRecord(
     );
     return response.data;
   } catch (error) {
-    console.error("Error deleting record:", error);
+    logFailure("Error deleting record:", error);
     throw error;
   }
 }

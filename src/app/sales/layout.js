@@ -68,7 +68,7 @@ export default function SalesLayout({ children }) {
     validateZoho();
   }, [user]);
   let items = [];
-  if (role === "Admin") {
+  if (role === "Manager") {
     items = [
       {
         key: "0",
@@ -91,14 +91,14 @@ export default function SalesLayout({ children }) {
             onClick: () => router.push("/sales/sales-order-items"),
           },
           {
+            key: "3.1",
+            label: "Modify Sales Order",
+            onClick: () => router.push("/sales/modify-sales-order"),
+          },
+          {
             key: "4",
             label: "Pending Sales Order Items",
             onClick: () => router.push("/sales/pending-order-items"),
-          },
-          {
-            key: "8",
-            label: "Waiting for Home Delivery",
-            onClick: () => router.push("/sales/waiting-for-home-delivery"),
           },
           {
             key: "5",
@@ -106,61 +106,29 @@ export default function SalesLayout({ children }) {
             onClick: () => router.push("/sales/ordered-items"),
           },
           {
-            key: "10",
-            label: "Customer Not Reachable",
-            onClick: () => router.push("/sales/customer-unavailable"),
-          },
-          {
             key: "6",
-            label: "Delivered Orders",
-            onClick: () => router.push("/sales/delivered-orders"),
+            label: "Available Items",
+            onClick: () => router.push("/sales/available-items"),
           },
         ],
       },
-    ];
-  } else if (role === "Manager") {
-    items = [
       {
-        key: "1",
-        icon: <ShoppingCartOutlined />,
-        label: "Sales",
+        key: "7",
+        label: "Master",
         children: [
           {
-            key: "2",
-            label: "Sales Order Report",
-            onClick: () => router.push("/sales/sales-order-report"),
+            key: "7.1",
+            label: <Link href="/sales/products">All Products</Link>,
           },
           {
-            key: "3",
-            label: "Sales Order Items",
-            onClick: () => router.push("/sales/sales-order-items"),
-          },
-          {
-            key: "4",
-            label: "Pending Sales Order Items",
-            onClick: () => router.push("/sales/pending-order-items"),
-          },
-          {
-            key: "8",
-            label: "Waiting for Home Delivery",
-            onClick: () => router.push("/sales/waiting-for-home-delivery"),
-          },
-          {
-            key: "5",
-            label: "Ordered Items",
-            onClick: () => router.push("/sales/ordered-items"),
-          },
-          {
-            key: "10",
-            label: "Customer Not Reachable",
-            onClick: () => router.push("/sales/customer-unavailable"),
-          },
-          {
-            key: "6",
-            label: "Delivered Orders",
-            onClick: () => router.push("/sales/delivered-orders"),
+            key: "7.2",
+            label: <Link href="/sales/customers">All Customers</Link>,
           },
         ],
+      },
+      {
+        key: "8",
+        label: <Link href="/sales/reminders">Reminder</Link>,
       },
     ];
   } else {
@@ -169,6 +137,26 @@ export default function SalesLayout({ children }) {
         key: "0",
         label: "Create Order",
         onClick: () => router.push("/sales/create-order"),
+      },
+      {
+        key: "1",
+        label: "Sales",
+        children: [
+          {
+            key: "1.1",
+            label: <Link href="/sales/my-orders">Sales Order Items</Link>,
+          },
+          {
+            key: "1.2",
+            label: (
+              <Link href="/sales/modify-sales-order">Modify Sales Order</Link>
+            ),
+          },
+        ],
+      },
+      {
+        key: "2",
+        label: <Link href="/sales/reminders">Reminder</Link>,
       },
     ];
   }
@@ -244,7 +232,7 @@ export default function SalesLayout({ children }) {
           className="flex h-full shrink-0 items-center bg-white px-2 sm:px-3 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-[#2b2e93]"
         >
           <Image
-            src="/shifa-logo.png"
+            src="/logo.png"
             alt="Shifa Medical Mart home"
             width={84}
             height={48}

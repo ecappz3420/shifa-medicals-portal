@@ -18,7 +18,7 @@ const VerifyEmailPage = () => {
   const checkVerified = async () => {
     await auth.currentUser.reload();
     if (!auth.currentUser.emailVerified) return false;
-    router.replace("/sales/sales-order-report");
+    router.replace("/sales/create-order");
     return true;
   };
 

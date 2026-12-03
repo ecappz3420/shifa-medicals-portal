@@ -23,10 +23,12 @@ export async function GET(req) {
       );
     }
 
-    const records = await getRecords(reportName, access_token, criteria);
+    const records = await getRecords(reportName, access_token, criteria, {
+      allPages: searchParams.get("allPages") === "true",
+    });
     return NextResponse.json({ records }, { status: 200 });
   } catch (error) {
-    console.error("GET Error:", error); // Log for debugging
+    console.error("GET Error:", error.message);
     return NextResponse.json(
       { message: "Error fetching records", error: error.message },
       { status: 500 }
@@ -62,7 +64,7 @@ export async function POST(req) {
       { status: 201 }
     );
   } catch (error) {
-    console.error("POST Error:", error); // Log for debugging
+    console.error("POST Error:", error.message);
     return NextResponse.json(
       { message: "Error adding records", error: error.message },
       { status: 500 }

@@ -1,8 +1,8 @@
 "use client";
+import { useRef } from "react";
 import {
   Form,
   Select,
-  DatePicker,
   Input,
   InputNumber,
   Button,
@@ -15,45 +15,65 @@ import { CloseOutlined } from "@ant-design/icons";
 import { useEffect, useState } from "react";
 import Customer from "@/app/sales/create-order/Customer";
 import dayjs from "dayjs";
-import { useAuthState } from "react-firebase-hooks/auth";
-import { auth } from "@/app/firebase/config";
 import { authFetch } from "@/app/firebase/authFetch";
 import { useSelector } from "react-redux";
+import useDebounce from "@/hooks/useDebounce";
+import OrderPrint from "./OrderPrint";
+import { useReactToPrint } from "react-to-print";
 
-const page = () => {
+const Page = () => {
   const [form] = Form.useForm();
   const [customers, setCustomers] = useState([]);
-  const [salesPersons, setSalesPersons] = useState([]);
-  const [branches, setBranches] = useState([]);
+  const [formInitialValues, setFormInitialValues] = useState({});
   const [products, setProducts] = useState([]);
   const [openCustomer, setOpenCustomer] = useState(false);
-  const [statuses, setStatuses] = useState([]);
   const [productSearch, setProductSearch] = useState("");
-  const [user] = useAuthState(auth);
   const [loading, setLoading] = useState(false);
   const [messageApi, contextHolder] = message.useMessage();
+  const [salesExecutives, setSalesExecutives] = useState([]);
+  const [typedNewCustomerValue, setTypedNewCustomerValue] = useState("");
+  const [modalCustomerPhone, setModalCustomerPhone] = useState("");
+  const [modalResetTrigger, setModalResetTrigger] = useState(0);
+  const [customerSearchText, setCustomerSearchText] = useState("");
+  const debouncedCustomerSearch = useDebounce(customerSearchText, 500);
   const userObj = useSelector((state) => state.user.user);
 
-  const handleClose = () => {
-    setOpenCustomer(false);
-  };
+  const addLineItemBtnRef = useRef(null);
+  const customerNameFieldRef = useRef(null);
+  const printRef = useRef(null);
+  const isCustomerSelecting = useRef(false);
+  const isProductSelecting = useRef(false);
+  const [printableData, setPrintableData] = useState(null);
+
+  const handlePrint = useReactToPrint({
+    contentRef: printRef,
+    documentTitle: "Sales Order",
+  });
+
+  useEffect(() => {
+    if (printableData) {
+      handlePrint();
+      setPrintableData(null);
+    }
+  }, [printableData]);
 
   const onSubmit = async (data) => {
     setLoading(true);
     messageApi.open({ type: "loading", content: "Adding Record..." });
     const formData = {
       ...data,
+      Order_Date: dayjs().format("DD-MMM-YYYY"),
       Customer: customers.find((i) => i.value === data.Customer)?.id || "",
-      Sales_Person:
-        salesPersons.find((i) => i.value === data.Sales_Person)?.id || "",
-      Branch: branches.find((i) => i.value === data.Branch)?.id || "",
-      Order_Date: data.Order_Date?.format("DD-MMM-YYYY"),
+      Branch: userObj.Branch.ID,
+      Sales_Person: userObj.ID,
+      Sales_Executive:
+        salesExecutives.find((i) => i.value === data.Sales_Executive)?.id || "",
       Items:
         data.Items?.map((item) => ({
           Product: products.find((i) => i.value === item.Product)?.id || "",
-          Quantity: item?.Quantity || 1,
+          Quantity: item?.Quantity || null,
           Description: item?.Description || "",
-          Status: statuses.find((i) => i.value === item.Status)?.id || "",
+          Status: "260850000000014040",
         })) || "",
     };
     try {
@@ -67,61 +87,79 @@ const page = () => {
 
       const result = await response.json();
       if (!response.ok) throw new Error(result.message);
-      console.log(result);
+
+      if (data.Due_Products) {
+        try {
+          const recordResp = await fetchRecords(
+            "Sales_Order_Report",
+            `(ID == ${result.data.ID})`,
+          );
+          const orderNo = (recordResp?.data || [])[0]?.Order_Number || result.data.ID;
+          setPrintableData({ ...data, Bill_No: orderNo });
+        } catch (fetchErr) {
+          console.error("Error fetching Order_Number:", fetchErr);
+          setPrintableData({ ...data, Bill_No: result.data.ID });
+        }
+      }
+
       form.resetFields();
-      setLoading(false);
       messageApi.destroy();
       messageApi.success({ content: "Order Created!" });
     } catch (error) {
-      console.log(error);
-      setLoading(false);
+      console.error("Error Adding Record:", error.message);
       messageApi.destroy();
       messageApi.error({ content: "Could not create the order." });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleModalClose = () => {
+    setOpenCustomer(false);
+    setTypedNewCustomerValue("");
+  };
+
+  const addNewCustomer = (data) => {
+    setCustomers((prev) => [...prev, data]);
+    form.setFieldsValue({ Customer: data.value });
+  };
+
+  const fetchAllCustomers = async () => {
+    try {
+      const customerResp = await fetchRecords("All_Customers", "(ID != 0)");
+      const newCustomerData = (customerResp?.data || []).map((record) => ({
+        label: `${record.Phone_Number} - ${record.Customer_Name}`,
+        value: record.Phone_Number,
+        id: record.ID,
+        Customer_ID: record.Customer_ID,
+        key: record.ID,
+      }));
+
+      setCustomers((prev) => {
+        const existingValues = new Set(prev.map((c) => c.value));
+        const uniqueNewCustomers = newCustomerData.filter(
+          (customer) => !existingValues.has(customer.value),
+        );
+        return [...prev, ...uniqueNewCustomers];
+      });
+    } catch (error) {
+      console.error("Error fetching customers:", error);
     }
   };
 
   useEffect(() => {
-    form.setFieldsValue({ Order_Date: dayjs(), Home_Delivery: false });
+    form.setFieldsValue({
+      Home_Delivery: false,
+      Due_Products: false,
+      Confirm_with_Customers: false,
+    });
     const startFetch = async () => {
       try {
-        const customerResp = await fetchRecords("All_Customers", "(ID != 0)");
-        const customerData = customerResp.data.map((record) => ({
-          label: `${record.Phone_Number} - ${record.Customer_Name}`,
-          value: `${record.Phone_Number} - ${record.Customer_Name}`,
-          id: record.ID,
-        }));
-        setCustomers(customerData);
-      } catch (error) {
-        console.error("Error fetching customers:", error);
-      }
-
-      try {
-        const salesPersonResp = await fetchRecords("All_Users", "(ID != 0)");
-        const salesPersonData = salesPersonResp.data.map((record) => ({
-          label: record.Name.zc_display_value,
-          value: record.Name.zc_display_value,
-          id: record.ID,
-        }));
-        setSalesPersons(salesPersonData);
-      } catch (error) {
-        console.error("Error fetching sales persons:", error);
-      }
-
-      try {
-        const branchResp = await fetchRecords("All_Branches", "(ID != 0)");
-        const branchData = branchResp.data.map((record) => ({
-          label: record.Branch_Name,
-          value: record.Branch_Name,
-          id: record.ID,
-        }));
-        setBranches(branchData);
-      } catch (error) {
-        console.error("Error fetching branches:", error);
-      }
-
-      try {
-        const productResp = await fetchRecords("All_Products", "(ID != 0)");
-        const productsData = productResp.data.map((record) => ({
+        await fetchAllCustomers();
+        const productResp = await fetchRecords("All_Products", "(ID != 0)", {
+          allPages: true,
+        });
+        const productsData = (productResp?.data || []).map((record) => ({
           label: record.Product_Name,
           value: record.Product_Name,
           id: record.ID,
@@ -131,88 +169,302 @@ const page = () => {
       } catch (error) {
         console.error("Error fetching products:", error);
       }
-
-      try {
-        const statusResp = await fetchRecords("All_Statuses", "(ID != 0)");
-        const statusData = statusResp.data.map((record) => ({
-          label: record.Status_Name,
-          value: record.Status_Name,
-          id: record.ID,
-        }));
-        setStatuses(statusData);
-      } catch (error) {
-        console.error("Error fetching statuses:", error);
-      }
     };
     startFetch();
   }, []);
 
   useEffect(() => {
-    if (!userObj.Name) return;
-    form.setFieldsValue({
-      Sales_Person: userObj.Name.zc_display_value,
-      Branch: userObj.Branch.zc_display_value,
-    });
+    const init = async () => {
+      if (!userObj.Name) return;
+      const fieldsValue = {
+        Items: [
+          {
+            Product: undefined,
+            Quantity: null,
+            Description: "",
+          },
+        ],
+      };
+      form.setFieldsValue(fieldsValue);
+      setFormInitialValues(fieldsValue);
+      try {
+        const salesExecutiveResp = await fetchRecords(
+          "Sales_Executive_Report",
+          `(Branch == ${userObj.Branch.ID})`,
+        );
+        setSalesExecutives(
+          (salesExecutiveResp?.data || []).map((record) => ({
+            label: record.Name,
+            value: record.Name,
+            id: record.ID,
+            key: record.ID,
+          })),
+        );
+      } catch (error) {
+        console.error("Error fetching sales executives:", error);
+      }
+    };
+    init();
   }, [userObj]);
 
   // Throws on failure; each caller logs the error.
-  const fetchRecords = async (reportName, criteria) => {
-    const query = new URLSearchParams({ reportName, criteria });
+  const fetchRecords = async (reportName, criteria, options = {}) => {
+    const query = new URLSearchParams({ reportName, criteria, ...options });
     const response = await authFetch("/api/zoho?" + query, { method: "GET" });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || result.message);
     return result.records;
   };
 
-  const addNewCustomer = (data) => {
-    setCustomers((prev) => [...prev, data]);
-    form.setFieldsValue({ Customer: data });
+  const handleAddNewCustomerOnKeyDown = (event) => {
+    if (event.key === "Enter") {
+      const searchValue = typedNewCustomerValue;
+      
+      setTimeout(() => {
+        if (isCustomerSelecting.current) return;
+        
+        if (searchValue && searchValue !== "cleared") {
+          const exists = customers.some(
+            (opt) => String(opt.value) === String(searchValue),
+          );
+          if (!exists) {
+            setModalCustomerPhone(searchValue);
+            setModalResetTrigger((prev) => prev + 1);
+            setOpenCustomer(true);
+          }
+        }
+      }, 150);
+    }
   };
 
-  const handleKeydown = async (event, fieldName) => {
-    if (event.key === "Enter" && productSearch) {
-      const exists = products.some((opt) => opt.value === productSearch);
-      if (!exists) {
-        try {
-          const response = await authFetch("/api/zoho", {
-            method: "POST",
-            body: JSON.stringify({
-              formName: "Product",
-              formData: {
-                Product_Name: productSearch,
-              },
-            }),
-          });
-          const result = await response.json();
-          if (!response.ok) throw new Error(result.message);
-          const newProduct = {
-            label: productSearch,
-            value: productSearch,
-            id: result.data.ID,
-            key: result.data.ID,
-          };
-          setProducts((prev) => [...prev, newProduct]);
+  const handleAddNewProductOnKeyDown = (event, fieldName) => {
+    if (event.key === "Enter") {
+      const currentProductSearch = productSearch;
 
-          form.setFieldsValue({
-            Items: form
-              .getFieldValue("Items")
-              .map((item, index) =>
-                index === fieldName ? { ...item, Product: productSearch } : item
-              ),
-          });
+      setTimeout(async () => {
+        if (isProductSelecting.current) return;
 
-          console.log(result);
-        } catch (error) {
-          console.error("Error Adding Product:", error);
-          messageApi.error("Could not add the product.");
+        if (currentProductSearch && currentProductSearch !== "cleared") {
+          const exists = products.some(
+            (opt) => String(opt.value) === String(currentProductSearch),
+          );
+          if (!exists) {
+            try {
+              const response = await authFetch("/api/zoho", {
+                method: "POST",
+                body: JSON.stringify({
+                  formName: "Product",
+                  formData: {
+                    Product_Name: currentProductSearch,
+                  },
+                }),
+              });
+              const result = await response.json();
+              if (!response.ok) throw new Error(result.message);
+              const newProductItem = {
+                label: currentProductSearch,
+                value: currentProductSearch,
+                id: result.data.ID,
+                key: result.data.ID,
+              };
+              setProducts((prev) => [...prev, newProductItem]);
+
+              form.setFieldsValue({
+                Items: form
+                  .getFieldValue("Items")
+                  .map((item, index) =>
+                    index === fieldName
+                      ? { ...item, Product: currentProductSearch }
+                      : item,
+                  ),
+              });
+            } catch (error) {
+              console.error("Error Adding Product:", error);
+              messageApi.error("Could not add the product.");
+            }
+          }
         }
+      }, 150);
+    }
+  };
+
+  const handleCustomerSearch = async (value) => {
+    setTypedNewCustomerValue(value);
+    setCustomerSearchText(value);
+  };
+
+  useEffect(() => {
+    if (!debouncedCustomerSearch) return;
+
+    const fetchSearchedCustomers = async () => {
+      try {
+        const criteria = `(Phone_Number.contains("${debouncedCustomerSearch}"))`;
+        const query = new URLSearchParams({
+          reportName: "All_Customers",
+          criteria,
+        });
+        const response = await authFetch("/api/zoho?" + query, { method: "GET" });
+        const result = await response.json();
+        const customerData = (result?.records?.data || []).map((record) => ({
+          label: `${record.Phone_Number} - ${record.Customer_Name}`,
+          value: record.Phone_Number,
+          id: record.ID,
+          Customer_ID: record.Customer_ID,
+          key: record.ID,
+        }));
+        setCustomers((prev) => {
+          const existingValues = new Set(prev.map((c) => c.value));
+          const uniqueNewCustomers = customerData.filter(
+            (customer) => !existingValues.has(customer.value),
+          );
+          return [...prev, ...uniqueNewCustomers];
+        });
+      } catch (error) {
+        console.error("Error fetching customers:", error);
+      }
+    };
+
+    fetchSearchedCustomers();
+  }, [debouncedCustomerSearch]);
+
+  const handleCustomerClearSearch = async () => {
+    fetchAllCustomers();
+  };
+
+  const handleProductSearch = (value) => {
+    const filteredResults = products.filter((product) =>
+      product.value.includes(value),
+    );
+
+    if (filteredResults.length === 0) {
+      setProductSearch(value);
+    } else {
+      setProductSearch("cleared");
+    }
+  };
+
+  const handleFormKeyDown = (e) => {
+    if (e.key === "Enter") {
+      const targetForm = e.target.form;
+      if (e.target.id === "Customer") {
+        if (form.getFieldValue(e.target.id)) {
+          e.preventDefault();
+          const index = Array.prototype.indexOf.call(targetForm, e.target);
+          if (targetForm[index + 1]) {
+            targetForm[index + 1].focus();
+          }
+        }
+      } else if (e.target.id === "Sales_Executive") {
+        if (form.getFieldValue(e.target.id)) {
+          e.preventDefault();
+          const index = Array.prototype.indexOf.call(targetForm, e.target);
+          if (targetForm[index + 1]) {
+            targetForm[index + 1].focus();
+          }
+        }
+      } else if (
+        e.target.id.startsWith("Items") &&
+        e.target.id.endsWith("Product")
+      ) {
+        if (
+          form.getFieldValue("Items")[
+            Number(document.activeElement.id.split("_")[1])
+          ]?.Product
+        ) {
+          e.preventDefault();
+          const index = Array.prototype.indexOf.call(targetForm, e.target);
+          if (targetForm[index + 1]) {
+            targetForm[index + 1].focus();
+          }
+        }
+      } else if (e.target.id.includes("Description")) {
+        e.preventDefault();
+        const index = Array.prototype.indexOf.call(targetForm, e.target);
+        if (targetForm[index + 2].type === "button") {
+          targetForm[index + 3].focus();
+        } else {
+          targetForm[index + 2].focus();
+        }
+      } else {
+        e.preventDefault();
+        const index = Array.prototype.indexOf.call(targetForm, e.target);
+        if (targetForm[index + 1]) {
+          targetForm[index + 1].focus();
+        } else if (targetForm[index].type === "submit") {
+          e.preventDefault();
+          targetForm[index].click();
+        }
+      }
+    } else if ((e.ctrlKey || e.metaKey) && e.shiftKey) {
+      handleAddProductLineItemOnKeyDown(e);
+    } else if (
+      (e.ctrlKey || e.metaKey) &&
+      (e.key === "Backspace" ||
+        e.key === "Delete" ||
+        (e.key === "Delete" && e.fnKey))
+    ) {
+      e.target.id.includes("Items") && handleDeleteProductLineItemOnKeyDown(e);
+    }
+  };
+
+  const handleAddProductLineItemOnKeyDown = (e) => {
+    addLineItemBtnRef?.current.click();
+    if (e.target.id.includes("Items")) {
+      const nextLineItemIndex = Number(e.target.id.split("_")[1]) + 1;
+      setTimeout(() => {
+        document.getElementById(`Items_${nextLineItemIndex}_Product`).focus();
+      }, 200);
+    } else {
+      setTimeout(() => {
+        const targetForm = e.target.form;
+        const addLineItemBtnIndex = Array.prototype.indexOf.call(
+          targetForm,
+          addLineItemBtnRef.current,
+        );
+        targetForm[addLineItemBtnIndex - 4] &&
+          targetForm[addLineItemBtnIndex - 4].focus();
+      }, 200);
+    }
+  };
+
+  const handleDeleteProductLineItemOnKeyDown = (e) => {
+    const targetForm = e.target.form;
+    const index = Array.prototype.indexOf.call(targetForm, e.target);
+
+    const idParts = e.target.id.split("_");
+
+    if (idParts[1] !== "0") {
+      const currentElement = idParts[2];
+
+      idParts[2] = "Remove";
+      const removeBtnId = idParts.join("_");
+
+      document.getElementById(removeBtnId).click();
+
+      switch (currentElement) {
+        case "Product":
+          targetForm[index - 2] && targetForm[index - 2].focus();
+          break;
+        case "Quantity":
+          targetForm[index - 3] && targetForm[index - 3].focus();
+          break;
+        case "Description":
+          targetForm[index - 4] && targetForm[index - 4].focus();
+          break;
       }
     }
   };
 
   return (
     <div className="p-3">
-      <Form onFinish={onSubmit} form={form} layout="vertical">
+      <Form
+        onFinish={onSubmit}
+        form={form}
+        layout="vertical"
+        onKeyDown={handleFormKeyDown}
+        initialValues={formInitialValues}
+        scrollToFirstError={true}
+      >
         <div className="grid grid-cols-2 gap-5">
           {/* Customer Name */}
           <Form.Item
@@ -223,70 +475,70 @@ const page = () => {
           >
             <Select
               options={customers}
+              onSearch={handleCustomerSearch}
+              onCancel={handleCustomerClearSearch}
+              onMouseLeave={handleCustomerClearSearch}
               showSearch
               allowClear
-              dropdownRender={(menu) => (
-                <>
-                  {menu}
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "center",
-                      padding: "4px",
-                      borderTop: "1px solid #f0f0f0",
-                    }}
-                  >
-                    <Button type="link" onClick={() => setOpenCustomer(true)}>
-                      + Add New Customer
-                    </Button>
-                  </div>
-                </>
-              )}
+              autoFocus
+              ref={customerNameFieldRef}
+              onKeyDown={handleAddNewCustomerOnKeyDown}
+              onSelect={() => {
+                isCustomerSelecting.current = true;
+                setTimeout(() => { isCustomerSelecting.current = false; }, 300);
+              }}
+              maxLength={10}
+              dropdownRender={(menu) => <>{menu}</>}
+              onClear={handleCustomerClearSearch}
             />
           </Form.Item>
           <Modal
             open={openCustomer}
-            onCancel={handleClose}
-            onClose={handleClose}
-            onOk={handleClose}
+            onCancel={handleModalClose}
+            onClose={handleModalClose}
+            onOk={handleModalClose}
             footer={<></>}
           >
             <Customer
-              handleClose={handleClose}
+              modalResetTrigger={modalResetTrigger}
+              handleModalClose={handleModalClose}
               addNewCustomer={addNewCustomer}
+              newCustomerPhoneNumber={modalCustomerPhone}
             />
           </Modal>
 
-          {/* Order Date */}
-          <Form.Item label="Order Date" name="Order_Date" className="w-[300px]">
-            <DatePicker format="DD-MMM-YYYY" className="w-[300px]" />
-          </Form.Item>
-
-          {/* Sales Person */}
           <Form.Item
             className="w-[300px]"
-            label="Sales Person"
-            name="Sales_Person"
+            name="Sales_Executive"
+            label="Sales Executive"
             rules={[
-              { required: true, message: "Please select a sales person" },
+              { required: true, message: "Please select a sales executive" },
             ]}
           >
-            <Select options={salesPersons} showSearch allowClear />
+            <Select options={salesExecutives} allowClear showSearch />
           </Form.Item>
-
-          {/* Branch */}
-          <Form.Item
-            className="w-[300px]"
-            label="Branch"
-            name="Branch"
-            rules={[{ required: true, message: "Please select a branch" }]}
-          >
-            <Select options={branches} />
-          </Form.Item>
+        </div>
+        <div className="flex flex-col">
           <Form.Item
             layout="horizontal"
             label="Home Delivery"
             name="Home_Delivery"
+            valuePropName="checked"
+          >
+            <Checkbox />
+          </Form.Item>
+          <Form.Item
+            layout="horizontal"
+            label="Due Products"
+            name="Due_Products"
+            valuePropName="checked"
+          >
+            <Checkbox />
+          </Form.Item>
+          <Form.Item
+            layout="horizontal"
+            label="Confirm with Customers"
+            name="Confirm_with_Customers"
             valuePropName="checked"
           >
             <Checkbox />
@@ -296,7 +548,6 @@ const page = () => {
           <div className="w-[300px]">Product Name</div>
           <div className="w-[100px]">Quantity</div>
           <div className="w-[300px]">Description</div>
-          <div className="w-[300px]">Status</div>
         </div>
         <Form.List name="Items">
           {(fields, { add, remove }) => (
@@ -314,15 +565,19 @@ const page = () => {
                       placeholder="Select Product"
                       allowClear
                       showSearch
-                      onKeyDown={(event) => handleKeydown(event, name)}
-                      onSearch={(value) => setProductSearch(value)}
+                      onKeyDown={(event) =>
+                        handleAddNewProductOnKeyDown(event, name)
+                      }
+                      onSearch={(value) => handleProductSearch(value, name)}
+                      onSelect={() => {
+                        isProductSelecting.current = true;
+                        setTimeout(() => { isProductSelecting.current = false; }, 300);
+                      }}
                     />
                   </Form.Item>
-
                   <Form.Item
                     {...restField}
                     name={[name, "Quantity"]}
-                    initialValue={1}
                     rules={[
                       { required: true, message: "Quantity is required" },
                       { type: "number", min: 1, message: "Must be at least 1" },
@@ -331,7 +586,6 @@ const page = () => {
                   >
                     <InputNumber min={1} placeholder="Quantity" />
                   </Form.Item>
-
                   <Form.Item
                     {...restField}
                     name={[name, "Description"]}
@@ -339,25 +593,23 @@ const page = () => {
                   >
                     <Input.TextArea placeholder="Description" />
                   </Form.Item>
-                  <Form.Item
-                    {...restField}
-                    name={[name, "Status"]}
-                    initialValue={"Pending"}
-                    rules={[{ required: true, message: "Status is required" }]}
-                    className="w-[200px]"
-                  >
-                    <Select options={statuses} allowClear showSearch />
-                  </Form.Item>
 
                   <Button
-                    type="danger"
+                    id={"Items_" + name + "_Remove"}
+                    danger
+                    type="text"
                     onClick={() => remove(name)}
                     icon={<CloseOutlined />}
                   />
                 </div>
               ))}
 
-              <Button type="dashed" onClick={() => add()} className="mt-3">
+              <Button
+                type="dashed"
+                onClick={() => add()}
+                className="mt-3"
+                ref={addLineItemBtnRef}
+              >
                 + Add Line Item
               </Button>
             </>
@@ -371,8 +623,18 @@ const page = () => {
           </Button>
         </div>
       </Form>
+      <div style={{ position: "absolute", top: "-9999px", left: "-9999px" }}>
+        <OrderPrint
+          ref={printRef}
+          orderData={printableData}
+          customers={customers}
+          products={products}
+          salesExecutives={salesExecutives}
+          userObj={userObj}
+        />
+      </div>
     </div>
   );
 };
 
-export default page;
+export default Page;

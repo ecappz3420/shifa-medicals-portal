@@ -25,7 +25,7 @@ const SignInPage = () => {
       if (res?.user) {
         setRedirecting(true); // Keep the loader up until the next page opens
         router.push(
-          res.user.emailVerified ? "/sales/sales-order-report" : "/verify-email"
+          res.user.emailVerified ? "/sales/create-order" : "/verify-email"
         );
       }
     } catch (error) {
