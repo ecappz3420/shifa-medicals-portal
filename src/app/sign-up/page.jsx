@@ -1,7 +1,8 @@
 "use client";
 import { useCreateUserWithEmailAndPassword } from "react-firebase-hooks/auth";
 import { auth } from "@/app/firebase/config";
-import { Form, Input, Button, Alert } from "antd";
+import { Form, Input, Button, Alert, message } from "antd";
+import { sendEmailVerification } from "firebase/auth";
 import { useRouter } from "next/navigation";
 
 const SignUpPage = () => {
@@ -16,10 +17,15 @@ const SignUpPage = () => {
         values.email,
         values.password
       );
-      console.log("User Created:", res);
-      sessionStorage.setItem("user", JSON.stringify(res.user));
+      if (!res?.user) return; // The hook exposes the failure as `error`.
+      try {
+        await sendEmailVerification(res.user);
+      } catch (error) {
+        console.error("Verification Email Failed:", error);
+        message.error("Could not send the email. Send it again on the next page.");
+      }
       form.resetFields();
-      router.push("/sales-order-report");
+      router.push("/verify-email");
     } catch (error) {
       console.error("Sign Up Failed:", error);
     }

@@ -1,7 +1,7 @@
-import { redirect } from "next/navigation"
+import { redirect } from "next/navigation";
 
-const page = () => {
-  redirect("/sales-order-report");
-}
+const SalesPage = () => {
+  redirect("/sales/sales-order-report");
+};
 
-export default page
+export default SalesPage;

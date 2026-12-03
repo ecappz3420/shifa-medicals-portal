@@ -2,44 +2,51 @@
 import {
   ShoppingCartOutlined,
   UserOutlined,
-  LoadingOutlined,
+  LogoutOutlined,
 } from "@ant-design/icons";
-import { Button, Menu, Popover, message, Spin } from "antd";
+import { Button, Dropdown, Menu, message } from "antd";
 import { Header } from "antd/es/layout/layout";
 import { useRouter } from "next/navigation";
 import { useSignOut, useAuthState } from "react-firebase-hooks/auth";
 import { auth } from "@/app/firebase/config";
+import { authFetch } from "@/app/firebase/authFetch";
+import FullScreenLoader from "@/app/components/FullScreenLoader";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useDispatch } from "react-redux";
 import { setUser } from "@/redux/slice/userSlice";
 
 export default function SalesLayout({ children }) {
-  const [signOut, loadingSignOut, errorSignOut] = useSignOut(auth);
+  const [signOut] = useSignOut(auth);
+  const [signingOut, setSigningOut] = useState(false);
   const router = useRouter();
   const [user, loadingAuth, errorAuth] = useAuthState(auth);
   const [role, setRole] = useState("");
-  const [loadingRole, setLoadingRole] = useState(false);
+  // The user whose role lookup has finished.
+  const [checkedUid, setCheckedUid] = useState(null);
   const [errorRole, setErrorRole] = useState(null);
   const dispatch = useDispatch();
 
   useEffect(() => {
-    if (!loadingAuth && !user) {
-      router.push("/sign-in");
+    if (loadingAuth) return;
+    if (!user) {
+      router.replace("/sign-in");
+    } else if (!user.emailVerified) {
+      router.replace("/verify-email");
     }
   }, [user, loadingAuth, router]);
 
   useEffect(() => {
     const validateZoho = async () => {
-      if (!user?.email) return;
-      setLoadingRole(true);
+      if (!user?.email || !user.emailVerified) return;
       setErrorRole(null);
       try {
         const queryParams = new URLSearchParams({
           reportName: "All_Users",
           criteria: `(Email == "${user.email}")`,
         });
-        const response = await fetch(`/api/zoho?${queryParams}`, {
+        const response = await authFetch(`/api/zoho?${queryParams}`, {
           method: "GET",
         });
         const result = await response.json();
@@ -54,7 +61,7 @@ export default function SalesLayout({ children }) {
         console.error("Error Fetching Role:", error);
         setErrorRole(error.message || "Failed to fetch user role.");
       } finally {
-        setLoadingRole(false);
+        setCheckedUid(user.uid);
       }
     };
 
@@ -167,23 +174,20 @@ export default function SalesLayout({ children }) {
   }
 
   const handleSignOut = async () => {
-    try {
-      await signOut();
-      message.success("Signed out successfully!");
-      sessionStorage.removeItem("user");
-      router.push("/sign-in");
-    } catch (err) {
+    setSigningOut(true);
+    // signOut() reports failure by returning false rather than throwing.
+    if (!(await signOut())) {
+      setSigningOut(false);
       message.error("Sign out failed. Please try again.");
+      return;
     }
+    message.success("Signed out successfully!");
+    router.replace("/sign-in");
   };
 
-  // Show loading spinner during authentication or role validation
-  if (loadingAuth || loadingRole) {
-    return (
-      <div className="h-screen flex justify-center items-center">
-        <Spin indicator={<LoadingOutlined style={{ fontSize: 48 }} spin />} />
-      </div>
-    );
+  // Stays up until the sign-in page replaces this layout
+  if (signingOut) {
+    return <FullScreenLoader text="Signing out..." />;
   }
 
   // Handle authentication errors
@@ -192,11 +196,16 @@ export default function SalesLayout({ children }) {
       <div className="h-screen flex flex-col gap-4 justify-center items-center">
         <div className="text-xl text-red-500">Authentication Error</div>
         <p>{errorAuth.message}</p>
-        <Button onClick={handleSignOut} disabled={loadingSignOut}>
+        <Button onClick={handleSignOut}>
           Sign Out
         </Button>
       </div>
     );
+  }
+
+  // Show a loader until authentication and role validation have finished
+  if (loadingAuth || !user?.emailVerified || checkedUid !== user.uid) {
+    return <FullScreenLoader text="Loading your account..." />;
   }
 
   // Handle role errors
@@ -205,7 +214,7 @@ export default function SalesLayout({ children }) {
       <div className="h-screen flex flex-col gap-4 justify-center items-center">
         <div className="text-xl text-red-500">Role Validation Error</div>
         <p>{errorRole}</p>
-        <Button onClick={handleSignOut} disabled={loadingSignOut}>
+        <Button onClick={handleSignOut}>
           Sign Out
         </Button>
       </div>
@@ -220,7 +229,7 @@ export default function SalesLayout({ children }) {
           You do not have permission to access this application
         </div>
         <p className="text-lg">Please contact the application owner</p>
-        <Button onClick={handleSignOut} disabled={loadingSignOut}>
+        <Button onClick={handleSignOut}>
           Sign Out
         </Button>
       </div>
@@ -229,29 +238,51 @@ export default function SalesLayout({ children }) {
 
   return (
     <div className="h-screen flex flex-col">
-      <Header className="flex items-center" style={{ padding: "0" }}>
-        <Link className="text-white text-center px-3" href="/">
-          OM
+      <Header className="flex items-center gap-1 sm:gap-2" style={{ padding: 0 }}>
+        <Link
+          href="/"
+          className="flex h-full shrink-0 items-center bg-white px-2 sm:px-3 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-[#2b2e93]"
+        >
+          <Image
+            src="/shifa-logo.png"
+            alt="Shifa Medical Mart home"
+            width={84}
+            height={48}
+            priority
+          />
         </Link>
-        <Menu items={items} mode="horizontal" theme="dark" className="w-full" />
-        <div className="text-white me-5">
-          <Popover
-            title="Account"
-            content={
-              <div className="text-center">
-                <p className="p-2 bg-slate-100">
-                  {auth.currentUser?.email || ""}
-                </p>
-                <Button onClick={handleSignOut} disabled={loadingSignOut}>
-                  {loadingSignOut ? "Signing Out..." : "Sign Out"}
-                </Button>
-              </div>
-            }
+        <Menu
+          items={items}
+          mode="horizontal"
+          theme="dark"
+          className="min-w-0 flex-1"
+        />
+        <div className="me-3 shrink-0 sm:me-5">
+          <Dropdown
+            trigger={["click"]}
+            placement="bottomRight"
+            menu={{
+              items: [
+                {
+                  key: "account",
+                  icon: <UserOutlined />,
+                  label: "My Account",
+                  onClick: () => router.push("/sales/my-account"),
+                },
+                { type: "divider" },
+                {
+                  key: "sign-out",
+                  icon: <LogoutOutlined />,
+                  label: "Sign Out",
+                  onClick: handleSignOut,
+                },
+              ],
+            }}
           >
             <Button aria-label="Account">
               <UserOutlined />
             </Button>
-          </Popover>
+          </Dropdown>
         </div>
       </Header>
       <div className="flex-1">{children}</div>

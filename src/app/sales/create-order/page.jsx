@@ -17,6 +17,7 @@ import Customer from "@/app/sales/create-order/Customer";
 import dayjs from "dayjs";
 import { useAuthState } from "react-firebase-hooks/auth";
 import { auth } from "@/app/firebase/config";
+import { authFetch } from "@/app/firebase/authFetch";
 import { useSelector } from "react-redux";
 
 const page = () => {
@@ -56,7 +57,7 @@ const page = () => {
         })) || "",
     };
     try {
-      const response = await fetch("/api/zoho", {
+      const response = await authFetch("/api/zoho", {
         method: "POST",
         body: JSON.stringify({
           formName: "Sales_Order",
@@ -65,6 +66,7 @@ const page = () => {
       });
 
       const result = await response.json();
+      if (!response.ok) throw new Error(result.message);
       console.log(result);
       form.resetFields();
       setLoading(false);
@@ -72,6 +74,9 @@ const page = () => {
       messageApi.success({ content: "Order Created!" });
     } catch (error) {
       console.log(error);
+      setLoading(false);
+      messageApi.destroy();
+      messageApi.error({ content: "Could not create the order." });
     }
   };
 
@@ -150,19 +155,13 @@ const page = () => {
     });
   }, [userObj]);
 
+  // Throws on failure; each caller logs the error.
   const fetchRecords = async (reportName, criteria) => {
-    try {
-      const query = new URLSearchParams({
-        reportName,
-        criteria: criteria,
-      });
-      const response = await fetch("/api/zoho?" + query, { method: "GET" });
-      const result = await response.json();
-      return result.records;
-    } catch {
-      console.error("Error fetching records:", error);
-      return [];
-    }
+    const query = new URLSearchParams({ reportName, criteria });
+    const response = await authFetch("/api/zoho?" + query, { method: "GET" });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || result.message);
+    return result.records;
   };
 
   const addNewCustomer = (data) => {
@@ -175,7 +174,7 @@ const page = () => {
       const exists = products.some((opt) => opt.value === productSearch);
       if (!exists) {
         try {
-          const response = await fetch("/api/zoho", {
+          const response = await authFetch("/api/zoho", {
             method: "POST",
             body: JSON.stringify({
               formName: "Product",
@@ -185,6 +184,7 @@ const page = () => {
             }),
           });
           const result = await response.json();
+          if (!response.ok) throw new Error(result.message);
           const newProduct = {
             label: productSearch,
             value: productSearch,
@@ -204,6 +204,7 @@ const page = () => {
           console.log(result);
         } catch (error) {
           console.error("Error Adding Product:", error);
+          messageApi.error("Could not add the product.");
         }
       }
     }

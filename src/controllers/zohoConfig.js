@@ -33,17 +33,27 @@ export async function refreshAccessToken() {
 }
 
 export async function getRecords(reportLinkName, authToken, criteria) {
+  const url = `https://www.zohoapis.in/creator/v2.1/data/shifaumar421/order-management/report/${reportLinkName}?criteria=${encodeURIComponent(criteria)}&max_records=1000`;
+  const headers = {
+    Authorization: `Zoho-oauthtoken ${authToken}`,
+    Accept: "application/json",
+  };
   try {
-    const response = await axios.get(
-      `https://www.zohoapis.in/creator/v2.1/data/shifaumar421/order-management/report/${reportLinkName}?criteria=${encodeURIComponent(criteria)}`,
-      {
-        headers: {
-          Authorization: `Zoho-oauthtoken ${authToken}`,
-          Accept: "application/json",
-        },
+    const first = await axios.get(url, { headers });
+    const records = first.data;
+    // While more records remain, Zoho returns a cursor for the next batch.
+    let cursor = first.headers.record_cursor;
+    while (cursor) {
+      const next = await axios.get(url, {
+        headers: { ...headers, record_cursor: cursor },
+      });
+      if (next.data.code !== 3000) {
+        throw new Error(`Zoho returned code ${next.data.code} while paging`);
       }
-    );
-    return response.data;
+      records.data.push(...next.data.data);
+      cursor = next.headers.record_cursor;
+    }
+    return records;
   } catch (error) {
     console.error("Error fetching records:", error);
     throw error;
@@ -69,31 +79,6 @@ export async function addRecord(formLinkName, authToken, data) {
     return response.data;
   } catch (error) {
     console.error("Error adding record:", error);
-    throw error;
-  }
-}
-
-export async function updateRecord(
-  appLinkName,
-  formLinkName,
-  recordId,
-  authToken,
-  data
-) {
-  try {
-    const response = await axios.patch(
-      `${baseURL}/${appLinkName}/${formLinkName}/${recordId}`,
-      data,
-      {
-        headers: {
-          Authorization: `Zoho-oauthtoken ${authToken}`,
-          "Content-Type": "application/json",
-        },
-      }
-    );
-    return response.data;
-  } catch (error) {
-    console.error("Error updating record:", error);
     throw error;
   }
 }

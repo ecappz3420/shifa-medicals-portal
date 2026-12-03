@@ -1,12 +1,13 @@
-import { Button, Form, Input, InputNumber } from "antd";
+import { Button, Form, Input, InputNumber, message } from "antd";
 import React from "react";
+import { authFetch } from "@/app/firebase/authFetch";
 
 const Customer = ({ handleClose, addNewCustomer }) => {
   const [form] = Form.useForm();
 
   const onSubmit = async (data) => {
     try {
-      const response = await fetch("/api/zoho", {
+      const response = await authFetch("/api/zoho", {
         method: "POST",
         body: JSON.stringify({
           formData: data,
@@ -14,6 +15,7 @@ const Customer = ({ handleClose, addNewCustomer }) => {
         }),
       });
       const result = await response.json();
+      if (!response.ok) throw new Error(result.message);
       addNewCustomer({
         label: `${data.Phone_Number} - ${data.Customer_Name}`,
         value: `${data.Phone_Number} - ${data.Customer_Name}`,
@@ -22,6 +24,7 @@ const Customer = ({ handleClose, addNewCustomer }) => {
       handleClose();
     } catch (error) {
       console.log(`Error Adding Record: ${error}`);
+      message.error("Could not add the customer.");
     }
   };
   return (

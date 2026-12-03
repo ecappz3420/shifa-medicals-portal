@@ -1,13 +1,18 @@
 "use client";
-import React from "react";
+import React, { useState } from "react";
 import { Form, Input, Button, Alert } from "antd";
 import { useSignInWithEmailAndPassword } from "react-firebase-hooks/auth";
 import { auth } from "@/app/firebase/config";
 import { useRouter } from "next/navigation";
+import ForgotPassword from "./ForgotPassword";
+import FullScreenLoader from "@/app/components/FullScreenLoader";
 
 const SignInPage = () => {
   const [form] = Form.useForm();
   const router = useRouter();
+  const [forgotOpen, setForgotOpen] = useState(false);
+  const [resetEmail, setResetEmail] = useState("");
+  const [redirecting, setRedirecting] = useState(false);
   const [signInWithEmailAndPassword, user, loading, error] =
     useSignInWithEmailAndPassword(auth);
 
@@ -18,10 +23,10 @@ const SignInPage = () => {
         values.password
       );
       if (res?.user) {
-        console.log("User Signed In:", res);
-        sessionStorage.setItem("user", JSON.stringify(res.user));
-        form.resetFields();
-        router.push("/sales/sales-order-report");
+        setRedirecting(true); // Keep the loader up until the next page opens
+        router.push(
+          res.user.emailVerified ? "/sales/sales-order-report" : "/verify-email"
+        );
       }
     } catch (error) {
       console.error("Sign In Failed:", error);
@@ -34,6 +39,7 @@ const SignInPage = () => {
 
   return (
     <div className="flex items-center justify-center min-h-screen bg-gray-100">
+      {(loading || redirecting) && <FullScreenLoader text="Signing in..." />}
       <div className="bg-white shadow-lg rounded-lg p-6 w-96">
         <h1 className="text-2xl font-semibold text-center mb-6">Sign In</h1>
 
@@ -77,13 +83,26 @@ const SignInPage = () => {
             <Input.Password className="h-10" placeholder="Password" />
           </Form.Item>
 
+          <div className="text-right">
+            <Button
+              type="link"
+              className="p-0"
+              onClick={() => {
+                setResetEmail(form.getFieldValue("email"));
+                setForgotOpen(true);
+              }}
+            >
+              Forgot password?
+            </Button>
+          </div>
+
           <Form.Item>
             <div className="flex flex-col gap-2">
               <Button
                 type="primary"
                 htmlType="submit"
                 className="w-full h-10 bg-blue-600 hover:bg-blue-700"
-                loading={loading} // Show spinner during loading
+                loading={loading || redirecting}
               >
                 Sign In
               </Button>
@@ -96,6 +115,12 @@ const SignInPage = () => {
             </div>
           </Form.Item>
         </Form>
+
+        <ForgotPassword
+          open={forgotOpen}
+          initialEmail={resetEmail}
+          onClose={() => setForgotOpen(false)}
+        />
       </div>
     </div>
   );
