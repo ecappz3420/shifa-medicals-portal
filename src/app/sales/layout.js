@@ -192,15 +192,20 @@ export default function SalesLayout({ children }) {
     return <FullScreenLoader text="Loading your account..." />;
   }
 
-  // Handle role errors
+  // The role could not be checked, for example because Zoho refused
   if (errorRole) {
     return (
-      <div className="h-screen flex flex-col gap-4 justify-center items-center">
-        <div className="text-xl text-red-500">Role Validation Error</div>
-        <p>{errorRole}</p>
-        <Button onClick={handleSignOut}>
-          Sign Out
+      <div className="h-screen flex flex-col gap-4 justify-center items-center px-4 text-center">
+        <div className="text-2xl text-red-500">
+          Service temporarily unavailable
+        </div>
+        <p className="text-lg">
+          Please try again later. If it continues, contact the application owner.
+        </p>
+        <Button type="primary" onClick={() => window.location.reload()}>
+          Try again
         </Button>
+        <Button onClick={handleSignOut}>Sign Out</Button>
       </div>
     );
   }

@@ -10,6 +10,10 @@ import { verifyRequest } from "@/controllers/firebaseAdmin";
 import { NextResponse } from "next/server";
 
 const reply = (status, message) => NextResponse.json({ message }, { status });
+const unavailable = () => reply(503, "Service temporarily unavailable");
+
+// Zoho's daily and per-minute API limit codes
+const LIMIT_CODES = [4000, 2955];
 
 // Only signed-in people listed in All_Users with a role get further.
 async function authorize(req) {
@@ -40,7 +44,7 @@ export async function GET(req) {
     return NextResponse.json({ records });
   } catch (error) {
     console.error("GET Error:", error.message);
-    return reply(500, "Error fetching records");
+    return unavailable();
   }
 }
 
@@ -49,7 +53,7 @@ export async function POST(req) {
     const { staff, denied } = await authorize(req);
     if (denied) return denied;
 
-    const { formData, formName } = await req.json();
+    const { formData, formName } = (await req.json().catch(() => null)) || {};
     if (!formName || !formData) {
       return reply(400, "Missing 'Form Name' or 'Form Data' in request body");
     }
@@ -60,6 +64,10 @@ export async function POST(req) {
       await refreshAccessToken(),
       buildRecord(formName, formData, staff)
     );
+    if (LIMIT_CODES.includes(response.code)) {
+      console.error("Zoho refused the save:", response.code, response.message);
+      return unavailable();
+    }
     // Zoho can answer HTTP 200 and still reject the record, so check its code.
     const record = response.result?.[0] ?? response;
     if (response.code !== 3000 || record.code !== 3000) {
@@ -72,6 +80,6 @@ export async function POST(req) {
     );
   } catch (error) {
     console.error("POST Error:", error.message);
-    return reply(500, "Error adding records");
+    return unavailable();
   }
 }

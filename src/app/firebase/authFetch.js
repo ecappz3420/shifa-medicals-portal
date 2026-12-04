@@ -1,3 +1,4 @@
+import { message } from "antd";
 import { auth } from "@/app/firebase/config";
 
 const currentToken = async () => {
@@ -15,5 +16,14 @@ export async function authFetch(url, options = {}) {
   const token = await currentToken();
   const headers = new Headers(options.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  return fetch(url, { ...options, headers });
+  const response = await fetch(url, { ...options, headers });
+  if (response.status === 503) {
+    // One shared message, however many requests fail together
+    message.error({
+      key: "unavailable",
+      content: "Service temporarily unavailable. Please try again later.",
+      duration: 6,
+    });
+  }
+  return response;
 }

@@ -470,7 +470,6 @@ const Page = () => {
               options={customers}
               onSearch={handleCustomerSearch}
               onCancel={handleCustomerClearSearch}
-              onMouseLeave={handleCustomerClearSearch}
               showSearch
               allowClear
               autoFocus

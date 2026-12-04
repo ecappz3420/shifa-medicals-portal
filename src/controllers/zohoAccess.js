@@ -4,8 +4,20 @@ import { getRecords, refreshAccessToken } from "@/controllers/zohoConfig";
 
 const PENDING_STATUS_ID = "260850000000014040";
 
+// Reads records, throwing when Zoho refuses so that a refusal (such as a spent
+// API limit) is never mistaken for an empty result.
+async function readRecords(report, criteria, options) {
+  const token = await refreshAccessToken();
+  const records = await getRecords(report, token, criteria, options);
+  if (records.code === 9220) return { code: 3000, data: [] }; // Empty report
+  if (records.code !== 3000) {
+    throw new Error(`Zoho refused: ${records.code} ${records.message || ""}`);
+  }
+  return records;
+}
+
 // Staff lookups are cached to stay within Zoho's API limits.
-const STAFF_TTL = 5 * 60 * 1000;
+const STAFF_TTL = 30 * 60 * 1000;
 const UNKNOWN_TTL = 60 * 1000;
 const staffCache = new Map();
 
@@ -17,10 +29,9 @@ export async function findStaff(email) {
   const cached = staffCache.get(email);
   if (cached && cached.expires > Date.now()) return cached.staff;
 
-  const token = await refreshAccessToken();
-  const records = await getRecords("All_Users", token, `(Email == "${email}")`);
+  const records = await readRecords("All_Users", `(Email == "${email}")`);
   const record = records.data?.[0];
-  const staff = records.code === 3000 && record?.Role ? record : null;
+  const staff = record?.Role ? record : null;
   staffCache.set(email, {
     staff,
     expires: Date.now() + (staff ? STAFF_TTL : UNKNOWN_TTL),
@@ -79,8 +90,7 @@ export async function runQuery(name, params, staff) {
   const query = queries[name](params, staff);
   if (!query) return { code: 3000, data: [] };
 
-  const token = await refreshAccessToken();
-  const records = await getRecords(query.report, token, query.criteria, {
+  const records = await readRecords(query.report, query.criteria, {
     allPages: query.allPages,
   });
   return {
