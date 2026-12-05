@@ -36,33 +36,18 @@ export async function refreshAccessToken() {
   }
 }
 
-export async function getRecords(
-  reportLinkName,
-  authToken,
-  criteria,
-  { allPages = false } = {}
-) {
+// One request per call: Zoho counts each against a daily limit. Only the first
+// 1000 matching records are returned.
+export async function getRecords(reportLinkName, authToken, criteria) {
   const url = `https://www.zohoapis.in/creator/v2.1/data/shifaumar421/order-management/report/${reportLinkName}?max_records=1000&criteria=${encodeURIComponent(criteria)}`;
-  const headers = {
-    Authorization: `Zoho-oauthtoken ${authToken}`,
-    Accept: "application/json",
-  };
   try {
-    const first = await axios.get(url, { headers });
-    const records = first.data;
-    // While more records remain, Zoho returns a cursor for the next batch.
-    let cursor = allPages && first.headers.record_cursor;
-    while (cursor) {
-      const next = await axios.get(url, {
-        headers: { ...headers, record_cursor: cursor },
-      });
-      if (next.data.code !== 3000) {
-        throw new Error(`Zoho returned code ${next.data.code} while paging`);
-      }
-      records.data.push(...next.data.data);
-      cursor = next.headers.record_cursor;
-    }
-    return records;
+    const response = await axios.get(url, {
+      headers: {
+        Authorization: `Zoho-oauthtoken ${authToken}`,
+        Accept: "application/json",
+      },
+    });
+    return response.data;
   } catch (error) {
     // 9280: nothing matched the criteria
     if (error.response?.data?.code === 9280) return { code: 3000, data: [] };

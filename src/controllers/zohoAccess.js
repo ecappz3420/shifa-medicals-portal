@@ -6,9 +6,9 @@ const PENDING_STATUS_ID = "260850000000014040";
 
 // Reads records, throwing when Zoho refuses so that a refusal (such as a spent
 // API limit) is never mistaken for an empty result.
-async function readRecords(report, criteria, options) {
+async function readRecords(report, criteria) {
   const token = await refreshAccessToken();
-  const records = await getRecords(report, token, criteria, options);
+  const records = await getRecords(report, token, criteria);
   if (records.code === 9220) return { code: 3000, data: [] }; // Empty report
   if (records.code !== 3000) {
     throw new Error(`Zoho refused: ${records.code} ${records.message || ""}`);
@@ -64,7 +64,6 @@ const queries = {
     report: "All_Products",
     criteria: "(ID != 0)",
     fields: ["ID", "Product_Name"],
-    allPages: true,
   }),
   salesExecutives: (params, staff) => {
     if (!isId(staff.Branch?.ID)) return null;
@@ -90,9 +89,7 @@ export async function runQuery(name, params, staff) {
   const query = queries[name](params, staff);
   if (!query) return { code: 3000, data: [] };
 
-  const records = await readRecords(query.report, query.criteria, {
-    allPages: query.allPages,
-  });
+  const records = await readRecords(query.report, query.criteria);
   return {
     code: records.code,
     data: (records.data || []).map((record) => pick(record, query.fields)),
